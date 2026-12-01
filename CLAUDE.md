@@ -14,7 +14,8 @@ Spoken ophthalmology viva: TanStack Start + Firebase Auth/Firestore + OpenAI Rea
 - **Transcripts from the browser are untrusted:** validate with `transcriptSchema` and pass them to a model only via
   `formatTranscript` + `UNTRUSTED_NOTE` (`src/server/transcript.ts`). Never let a model that sees both the transcript
   and the examiner notes write free text that reaches the browser (see `follow-up-core.ts`).
-- **Every paid or revealing server function calls `enforceLimit`** (`src/server/limits.ts`, Cloudflare KV).
+- **Paid server functions call `enforceLimit`; case lookups, the follow-up and the revision point call
+  `requireActiveViva`** (`src/server/limits.ts`, Cloudflare KV). `mintVoiceToken` opens the viva window.
 - **`available` decides availability, never `value`** (rapd has a value and is unavailable).
 - **Units are appended only to bare measurements**, so text that already names its unit stays as written.
 - **The follow-up and the end are enforced in code** (`src/voice/follow-up.ts`): one `ask_follow_up`,

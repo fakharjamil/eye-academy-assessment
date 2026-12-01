@@ -42,7 +42,7 @@ export function MicMeter({ name, level }: { name: string; level: number }) {
   )
 }
 
-const EYE_LABEL ={ right: 'Right eye', left: 'Left eye', both: 'Both eyes' } as const
+const EYE_LABEL = { right: 'Right eye', left: 'Left eye', both: 'Both eyes' } as const
 
 export function FindingCard({ finding }: { finding: RevealedFinding }) {
   if (!finding.found) {

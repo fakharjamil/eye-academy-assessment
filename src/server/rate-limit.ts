@@ -23,3 +23,12 @@ export async function countRequest(
   await store.put(bucket, String(used + 1), { expirationTtl: windowSeconds * 2 })
   return true
 }
+
+/** How long after starting a voice session the case lookups, follow-up and revision point stay open. */
+export const VIVA_WINDOW_MS = 45 * 60 * 1000
+
+/** `startedAt` is the stored start time (ms) of the user's latest viva, or null if none. */
+export function isVivaActive(startedAt: string | null, now = Date.now()): boolean {
+  const start = Number(startedAt)
+  return startedAt !== null && Number.isFinite(start) && now - start >= 0 && now - start <= VIVA_WINDOW_MS
+}

@@ -53,12 +53,14 @@ describe('buildSessionConfig', () => {
     expect(config.instructions).toMatch(/finding sentence exactly as written/i)
   })
 
-  it('lets the examiner phrase history naturally from the lookup result only', () => {
+  it('lets the examiner phrase history naturally, complete and without additions', () => {
     expect(config.instructions).toMatch(/history.*in your own natural words.*only what the lookup returned/is)
+    expect(config.instructions).toMatch(/include every item and add nothing/i)
   })
 
-  it('lets the examiner bridge into the server-chosen follow-up without changing its meaning', () => {
-    expect(config.instructions).toMatch(/brief natural bridge/i)
-    expect(config.instructions).toMatch(/keep its meaning/i)
+  it('bridges neutrally into the follow-up and asks it word for word, with no praise or hints', () => {
+    expect(config.instructions).toMatch(/brief neutral bridge/i)
+    expect(config.instructions).toMatch(/ask the returned question word for word/i)
+    expect(config.instructions).toMatch(/no praise/i)
   })
 })

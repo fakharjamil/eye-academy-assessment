@@ -4,6 +4,7 @@ import { chooseFollowUp, revealFinding, revealHistory } from '#/server/case'
 import { getFirebaseAuth } from '#/lib/firebase'
 import { mintVoiceToken } from '#/server/voice'
 import { decideEndViva, decideFollowUp } from './follow-up'
+import { transcriptForServer } from './transcript-for-server'
 
 /** Whose turn it is. Drives the indicator so the trainee always knows when to speak. */
 export type Phase =
@@ -43,8 +44,10 @@ export function useVivaSession() {
   const timer = useRef<{ start: number; kind: 'voice' | 'typed'; finding: boolean } | null>(null)
   const [followUps, setFollowUps] = useState<string[]>([])
   const followUpCount = useRef(0)
+  const followUpInFlight = useRef(false)
   const examinerSpeaking = useRef(false)
   const endRequested = useRef(false)
+  const endFallback = useRef<number | null>(null)
 
   // Dev aid: the last 300 events in and out, so a stuck session can be diagnosed from a paste.
   const eventLog = useRef<string[]>([])
@@ -122,6 +125,8 @@ export function useVivaSession() {
     meterStop.current = null
     if (queueWatchdog.current !== null) window.clearTimeout(queueWatchdog.current)
     queueWatchdog.current = null
+    if (endFallback.current !== null) window.clearTimeout(endFallback.current)
+    endFallback.current = null
     setMicLevel(0)
     channel.current = null
     pc.current = null
@@ -169,6 +174,8 @@ export function useVivaSession() {
   const handleToolCall = useCallback(
     async (event: ServerEvent) => {
       const { call_id, name } = event
+      const gen = sessionGen.current
+      const stale = () => gen !== sessionGen.current
       let args: Record<string, unknown> = {}
       try {
         args = JSON.parse(event.arguments || '{}')
@@ -179,22 +186,31 @@ export function useVivaSession() {
         if (name === 'get_finding') {
           if (timer.current) timer.current.finding = true
           const result = await revealFinding({ data: { idToken: await idToken(), findingId: String(args.finding_id ?? 'not_in_case') } })
+          if (stale()) return
           // The card shows the server's formatted result, never the model's words.
           setRevealed((prev) => [...prev, { ...result, at: Date.now() }])
           sendToolOutput(call_id, { spoken: result.spoken, available: result.available })
           toolCallDone(true)
         } else if (name === 'get_history') {
           const result = await revealHistory({ data: { idToken: await idToken(), section: String(args.section ?? '') } })
+          if (stale()) return
           sendToolOutput(call_id, { spoken: result.spoken })
           toolCallDone(true)
         } else if (name === 'ask_follow_up') {
-          const decision = decideFollowUp(followUpCount.current)
+          // A follow-up already being chosen counts as asked, so a duplicate call can't add a second one.
+          const decision = decideFollowUp(followUpCount.current + (followUpInFlight.current ? 1 : 0))
           if (decision.allowed) {
-            followUpCount.current += 1
-            const turnsSoFar = latestTurns.current.filter((t) => t.final && t.text).map(({ role, text }) => ({ role, text }))
-            const { question } = await chooseFollowUp({ data: { idToken: await idToken(), turns: turnsSoFar } })
-            setFollowUps((prev) => [...prev, question])
-            sendToolOutput(call_id, { allowed: true, question })
+            followUpInFlight.current = true
+            try {
+              const { question } = await chooseFollowUp({ data: { idToken: await idToken(), turns: transcriptForServer(latestTurns.current) } })
+              if (stale()) return
+              // Counted only once a question exists: a failed call must not use up the one follow-up.
+              followUpCount.current += 1
+              setFollowUps((prev) => [...prev, question])
+              sendToolOutput(call_id, { allowed: true, question })
+            } finally {
+              followUpInFlight.current = false
+            }
           } else {
             send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id, output: decision.output } })
           }
@@ -208,11 +224,17 @@ export function useVivaSession() {
           }
           toolCallDone(false)
           endRequested.current = true
-          if (!examinerSpeaking.current) finish()
+          // The goodbye audio may not have started yet; end when it stops, or after a short wait if none plays.
+          if (!examinerSpeaking.current) {
+            endFallback.current = window.setTimeout(() => {
+              if (endRequested.current && !examinerSpeaking.current) finish()
+            }, 2000)
+          }
         } else {
           toolCallDone(false)
         }
       } catch (err) {
+        if (stale()) return
         console.error(`${name} lookup failed`, err)
         sendToolOutput(call_id, { spoken: 'Sorry, I could not look that up. Please ask again.' })
         toolCallDone(true)
@@ -302,8 +324,9 @@ export function useVivaSession() {
             queueResponse()
           } else {
             // Most Realtime errors are about one event; the session goes on. Show them briefly.
-            setNotice(`Voice service: ${event.error?.message ?? 'error'}`)
-            window.setTimeout(() => setNotice(null), 6000)
+            const message = 'The voice service had a hiccup. You can carry on.'
+            setNotice(message)
+            window.setTimeout(() => setNotice((current) => (current === message ? null : current)), 6000)
           }
           break
       }
@@ -319,6 +342,7 @@ export function useVivaSession() {
     setLatency([])
     setFollowUps([])
     followUpCount.current = 0
+    followUpInFlight.current = false
     endRequested.current = false
     responseActive.current = false
     responseQueued.current = false
@@ -365,6 +389,10 @@ export function useVivaSession() {
         return
       }
       mic.current = stream
+      const closeLocal = () => {
+        stream.getTracks().forEach((t) => t.stop())
+        connection.close()
+      }
       const micTrack = stream.getAudioTracks()[0]
       setMicName(micTrack?.label || 'Unknown microphone')
       if (micTrack?.muted) setError('Your microphone is muted by the system. Check System Settings → Privacy → Microphone.')
@@ -394,10 +422,10 @@ export function useVivaSession() {
         headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/sdp' },
         signal: AbortSignal.timeout(15_000),
       })
-      if (cancelled()) return teardown()
+      if (cancelled()) return closeLocal()
       if (!answer.ok) throw new Error(`Could not connect to the voice service (${answer.status}, ${model})`)
       await connection.setRemoteDescription({ type: 'answer', sdp: await answer.text() })
-      if (cancelled()) return teardown()
+      if (cancelled()) return closeLocal()
     } catch (err) {
       if (cancelled()) return
       teardown()
@@ -420,8 +448,13 @@ export function useVivaSession() {
     [requestResponse, send, upsertTurn],
   )
 
-
-  useEffect(() => teardown, [teardown])
+  useEffect(
+    () => () => {
+      sessionGen.current += 1 // a start still awaiting the network stops instead of opening the mic
+      teardown()
+    },
+    [teardown],
+  )
 
   // The browser knows about a lost network before WebRTC does, so warn early.
   useEffect(() => {

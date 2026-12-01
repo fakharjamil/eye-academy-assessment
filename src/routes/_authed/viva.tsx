@@ -54,52 +54,54 @@ function VivaPage() {
     <div className="space-y-4">
       {/* The controls stay on screen while the transcript scrolls underneath. */}
       <div className="sticky top-0 z-10 pt-2">
-      <Card>
-        <CardHeader>
-          <CardTitle>Case {intro.caseId}</CardTitle>
-          <CardDescription>{intro.title}</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <TurnIndicator phase={phase} />
-          {notice && (
-            <Alert className="border-amber-300 bg-amber-50 text-amber-900">
-              <AlertDescription>{notice}</AlertDescription>
-            </Alert>
-          )}
-          {saveError && (
-            <Alert className="border-amber-300 bg-amber-50 text-amber-900">
-              <AlertDescription>{saveError}</AlertDescription>
-            </Alert>
-          )}
-          {error && (
-            <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
-          <div className="flex items-center gap-2">
-            {live || phase === 'connecting' ? (
-              <>
+        <Card>
+          <CardHeader>
+            <CardTitle>Case {intro.caseId}</CardTitle>
+            <CardDescription>{intro.title}</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <TurnIndicator phase={phase} />
+            {notice && (
+              <Alert className="border-amber-300 bg-amber-50 text-amber-900">
+                <AlertDescription>{notice}</AlertDescription>
+              </Alert>
+            )}
+            {saveError && (
+              <Alert className="border-amber-300 bg-amber-50 text-amber-900">
+                <AlertDescription>{saveError}</AlertDescription>
+              </Alert>
+            )}
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+            <div className="flex items-center gap-2">
+              {live || phase === 'connecting' ? (
                 <Button variant="outline" onClick={stop}>
                   End viva
                 </Button>
-              </>
-            ) : (
-              <Button onClick={start}>{phase === 'idle' ? 'Start viva' : 'Start again'}</Button>
-            )}
-            {import.meta.env.DEV && phase !== 'idle' && (
-              <button
-                type="button"
-                className="text-xs text-muted-foreground underline"
-                onClick={async () => setCopied(`Copied ${await copyDebugLog()} events`)}
-              >
-                {copied ?? 'Copy debug log'}
-              </button>
-            )}
-          </div>
-          {live && micName && <MicMeter name={micName} level={micLevel} />}
-          {live && <TypedInput onSend={sendText} disabled={phase === 'examiner'} />}
-        </CardContent>
-      </Card>
+              ) : (
+                <Button onClick={start}>{phase === 'idle' ? 'Start viva' : 'Start again'}</Button>
+              )}
+              {import.meta.env.DEV && phase !== 'idle' && (
+                <button
+                  type="button"
+                  className="text-xs text-muted-foreground underline"
+                  onClick={() =>
+                    copyDebugLog()
+                      .then((n) => setCopied(`Copied ${n} events`))
+                      .catch(() => setCopied('Copy failed'))
+                  }
+                >
+                  {copied ?? 'Copy debug log'}
+                </button>
+              )}
+            </div>
+            {live && micName && <MicMeter name={micName} level={micLevel} />}
+            {live && <TypedInput onSend={sendText} disabled={phase === 'examiner'} />}
+          </CardContent>
+        </Card>
       </div>
 
       {phase === 'ended' && (

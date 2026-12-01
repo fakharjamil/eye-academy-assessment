@@ -35,7 +35,7 @@ flowchart LR
   UI --> S
   S -- "ID token" --> T --> V
   T -- "session config, no values" --> OAI
-  T -- "10-min key" --> S
+  T -- "60-s key" --> S
   S <-- "audio + events" --> OAI
   S -- "ID token + finding id" --> C --> V
   C --> CASE
@@ -115,7 +115,7 @@ in progress.
 ## Security
 
 - **Hidden case content is server-only** (findings, history, examiner notes). The browser gets one piece per lookup; the voice instructions hold no case content because OpenAI echoes them to the browser. `pnpm check:bundle` fails the build check if any case text reaches the browser.
-- The OpenAI key stays on the server (`.dev.vars` locally, `wrangler secret` in production). The browser gets a 10-minute key, and only after the server has verified its Firebase ID token with `jose`.
-- Paid and revealing calls are rate-limited per user per hour (Cloudflare KV); the voice key lasts 60 seconds; transcripts are size-capped and treated as untrusted in every prompt.
+- The OpenAI key stays on the server (`.dev.vars` locally, `wrangler secret` in production). The browser gets a 60-second key, and only after the server has verified its Firebase ID token with `jose`.
+- Case lookups, the follow-up and the revision point only work during a viva the server has seen start (45-minute window). Paid calls are rate-limited per user per hour (Cloudflare KV); the voice key lasts 60 seconds; transcripts are size-capped and treated as untrusted in every prompt.
 - `firestore.rules` lets only the owner read or write `users/{uid}/attempts/*`, only with the app's fields and sizes, and denies everything else. Seven rules tests run on the emulator.
 - The attempt link contains the owner's id. Another user who opens it gets "Permission denied" from Firestore itself.

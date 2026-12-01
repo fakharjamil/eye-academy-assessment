@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { loadCase } from '#/case/case'
 import { buildSessionConfig } from '#/voice/session-config'
 import { verifyIdToken } from './firebase-token'
-import { enforceLimit } from './limits'
+import { enforceLimit, markVivaStarted } from './limits'
 import { openaiPost } from './openai'
 
 /** The browser must open its connection within this time; the session itself can run longer. */
@@ -18,6 +18,7 @@ export const mintVoiceToken = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const user = await verifyIdToken(data.idToken)
     await enforceLimit('voice', user.uid)
+    await markVivaStarted(user.uid)
     const session = buildSessionConfig(loadCase())
     const body = (await openaiPost('realtime/client_secrets', {
       expires_after: { anchor: 'created_at', seconds: KEY_TTL_SECONDS },

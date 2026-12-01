@@ -10,7 +10,7 @@ Each entry covers the choice, why it was made, and the alternative that was cons
 
 ## 2. Audio goes straight from the browser to OpenAI (WebRTC)
 
-- **Why:** lower latency, and no audio passes through our server. The server only issues a 10-minute key.
+- **Why:** lower latency, and no audio passes through our server. The server only issues a 60-second key.
 - **Alternative:** relaying audio through our server. That means more code, more cost and more delay.
 
 ## 3. Hidden case content stays on the server
@@ -57,6 +57,6 @@ Each entry covers the choice, why it was made, and the alternative that was cons
 ## 11. Treat every user as a possible cheater or abuser
 
 - **Why:** an exam app has two kinds of attacker: a trainee who wants the answers, and an outsider who wants free use of the paid AI. The first version only protected the API key.
-- **What that means here:** hidden content server-only (#3); the follow-up chosen by number so prompt injection can't leak the notes; the revision point returns no internals; per-user hourly limits on paid calls; a 60-second voice key; size-capped, untrusted transcripts; strict Firestore shapes; sign-up off; an OpenAI budget.
+- **What that means here:** hidden content server-only (#3); the follow-up chosen by number so prompt injection can't leak the notes; the revision point returns no internals; case lookups only during a viva the server has seen start; per-user hourly limits on paid calls; a 60-second voice key; size-capped, untrusted transcripts; strict Firestore shapes; sign-up off; an OpenAI budget.
 - **Not done yet:** a server-side connection to the voice call, so the server, not the browser, records the transcript and reveals. Until then a trainee can still edit their own saved record.
 

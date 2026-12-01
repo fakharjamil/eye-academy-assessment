@@ -7,7 +7,6 @@
   },
   "scripts": {
     "dev": "vite dev --port 3100 --strictPort",
-    "generate-routes": "vite build",
     "build": "vite build",
     "preview": "vite preview",
     "deploy": "pnpm run build && wrangler deploy",
@@ -31,7 +30,6 @@
     "firebase": "^13.4.0",
     "jose": "^6.2.18",
     "lucide-react": "^0.577.0",
-    "openai": "^7.63.0",
     "radix-ui": "^1.8.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { countRequest, type CounterStore } from './rate-limit'
+import { countRequest, isVivaActive, VIVA_WINDOW_MS, type CounterStore } from './rate-limit'
 
 function memoryStore(): CounterStore {
   const data = new Map<string, string>()
@@ -24,5 +24,18 @@ describe('countRequest', () => {
     const store = memoryStore()
     await countRequest(store, 'voice:u1', 1, 3600, 0)
     expect(await countRequest(store, 'voice:u1', 1, 3600, 3600 * 1000)).toBe(true)
+  })
+})
+
+describe('isVivaActive', () => {
+  it('is active only within the window after a viva started', () => {
+    const start = 1_000_000
+    expect(isVivaActive(String(start), start + 60_000)).toBe(true)
+    expect(isVivaActive(String(start), start + VIVA_WINDOW_MS + 1)).toBe(false)
+  })
+
+  it('is not active when no viva was started', () => {
+    expect(isVivaActive(null, Date.now())).toBe(false)
+    expect(isVivaActive('not-a-number', Date.now())).toBe(false)
   })
 })
