@@ -52,4 +52,5 @@
 - The README in the brief's order, `CLAUDE.md`, and these docs.
 - Deployed to Cloudflare Workers.
 - Removed the "Done speaking" button: in live testing it caused double replies and a stuck reply queue. The queue now has a safety net.
+- **Hidden case content moved to the server** after review feedback: one finding or history section per lookup, the follow-up chosen on the server, no case content in the voice instructions, and a leak check on the browser build (47 leaked strings before, 0 after).
 - **Next:** an end-to-end test on the Firebase emulators.

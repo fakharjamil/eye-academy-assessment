@@ -25,7 +25,7 @@ Built with TanStack Start, Firebase Auth, Firestore and the OpenAI Realtime API.
   - private saved attempts
   - cited revision point
 - **Where it stopped:** after the three checks. It was not deployed. The last two fixes passed their unit tests but were not re-tested by voice.
-- **After the clock:** deployed to Cloudflare Workers, response times removed from the screen (still saved), a favicon, and these docs.
+- **After the clock:** deployed to Cloudflare Workers; **hidden case content moved fully to the server** (see [What stays hidden](#what-stays-hidden)); response times removed from the screen (still saved); a favicon; these docs.
 
 Details: [`docs/status-four-hour-mark.md`](docs/status-four-hour-mark.md).
 
@@ -54,7 +54,8 @@ Details: [`docs/status-four-hour-mark.md`](docs/status-four-hour-mark.md).
 
 | Command | Checks |
 |---|---|
-| `pnpm check` | Typecheck, 28 unit tests, and 4 Firestore rules tests |
+| `pnpm check` | Typecheck, 33 unit tests, 4 Firestore rules tests, build, and the leak check |
+| `pnpm check:bundle` | Fails if any hidden case text is in the browser build |
 | `pnpm check:findings` | Checks 1 and 2 (no API key needed) |
 | `pnpm check:citation` | Check 3, using the real models |
 | `pnpm prep:note` | Rebuilds the reference note index after the PDF changes |
@@ -65,11 +66,11 @@ Details: [`docs/status-four-hour-mark.md`](docs/status-four-hour-mark.md).
 ```mermaid
 flowchart LR
   subgraph Browser
-    UI[Viva page<br/>turn indicator, cards, transcript]
-    F[findings.ts<br/>the only place a value<br/>becomes text]
+    UI[Viva page<br/>turn indicator, cards, transcript<br/>no case data]
   end
   subgraph Server[TanStack Start server functions]
     T[mintVoiceToken]
+    C[revealFinding / revealHistory<br/>chooseFollowUp<br/>case file lives here]
     R[makeRevisionPoint]
   end
   subgraph Outside
@@ -79,17 +80,30 @@ flowchart LR
   end
   UI -- "ID token" --> T -- "10-min key" --> UI
   UI <-- "audio + events (WebRTC)" --> OAI
-  OAI -- "get_finding(id)" --> F -- "exact sentence + card" --> UI
+  OAI -- "tool call: get_finding(id)" --> UI -- "ID token + id" --> C -- "one finding: sentence + card" --> UI
   UI -- "after the viva" --> R --> TXT
   UI -- "save every turn" --> FB
 ```
 
-- **Findings.** The voice model never knows the values. It calls the tool `get_finding`, and the reply and the card both come from the case file. This is why 58 (right) and 18 (left) cannot get swapped. A test checks that no value appears in the examiner's instructions.
+- **Findings.** Neither the voice model nor the browser holds the values. The model calls the tool `get_finding`; the browser asks the server, which returns that one finding, and the reply and the card both come from it. This is also why 58 (right) and 18 (left) cannot get swapped.
 - **Unavailable findings** are decided by the case's `available` flag. For example, RAPD has a value but is marked unavailable, so the examiner says it is not available and gives the reason.
 - **Turn-taking.** A status label shows whose turn it is: Examiner speaking, Your turn, Listening, Thinking. A text box works without a microphone.
 - **Follow-up.** The app allows exactly one, and the viva cannot end before it.
 - **Saved attempts.** The transcript, findings, follow-up and revision point are saved after every turn at `users/{uid}/attempts/{id}`. Only the owner can read them; another user gets "Permission denied".
 - **The OpenAI key** stays on the server. The browser gets a 10-minute key, and only after its sign-in is verified.
+
+### What stays hidden
+
+| Secret | Where it lives | How it is revealed |
+|---|---|---|
+| Finding values and reasons | Server only | One finding per examiner lookup, to a signed-in trainee |
+| Patient history | Server only | One section per lookup (`get_history`) |
+| Examiner notes: diagnosis, key points, follow-up ideas | Server only | Never. The server picks the follow-up question and sends only that |
+| OpenAI API key | Server only | Never. The browser gets a 10-minute voice key |
+
+The examiner's voice instructions hold only the rules and the opening prompt, because OpenAI echoes
+them to the browser. `pnpm check:bundle` searches the browser build for every hidden case string and
+fails if one appears; a unit test does the same for the voice instructions.
 
 More detail: [`docs/architecture.md`](docs/architecture.md) (diagrams, data, security), [`docs/decisions.md`](docs/decisions.md) (each choice and why), [`docs/tickets.md`](docs/tickets.md) (how the work was split).
 

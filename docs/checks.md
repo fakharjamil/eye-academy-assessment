@@ -10,6 +10,7 @@ command plus the result of a real voice run.
 | `pnpm test` | Formatter (all 24 findings), no finding values in the examiner instructions, one follow-up, end only after the follow-up, excerpt check, search, latency maths | nothing |
 | `pnpm test:rules` | Firestore rules: owner only | Java 11+ (emulator) |
 | `pnpm check:findings` | What the examiner says and the card shows for check 1 and 2 | nothing |
+| `pnpm check:bundle` | No hidden case text in the browser build (run after `pnpm build`) | a build |
 | `pnpm check:citation` | Check 3, end to end with the real models | `OPENAI_API_KEY` |
 
 ## Check 1: available finding

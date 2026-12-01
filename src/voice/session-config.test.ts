@@ -13,11 +13,30 @@ describe('buildSessionConfig', () => {
     }
   })
 
-  it('offers get_finding with every finding id plus not_in_case, ask_follow_up and end_viva', () => {
+  it('keeps the patient history and the examiner notes out of the instructions', () => {
+    // The session config reaches the browser (OpenAI echoes it), so it may hold no hidden case content.
+    const { patient, examiner_notes: notes } = caseFile
+    const hidden = [
+      patient.presenting_complaint,
+      patient.past_ocular_history,
+      patient.past_medical_history,
+      patient.allergies,
+      patient.family_history,
+      ...(patient.medications as string[]),
+      notes.diagnosis,
+      ...notes.key_points,
+      ...notes.follow_up_ideas,
+    ] as string[]
+    const sessionText = JSON.stringify(config)
+    for (const text of hidden) expect(sessionText, text).not.toContain(text.slice(0, 30))
+  })
+
+  it('offers lookups for findings and history, a server-chosen follow-up, and end_viva', () => {
     const getFinding = config.tools.find((t) => t.name === 'get_finding')!
-    const ids = getFinding.parameters.properties.finding_id?.enum
-    expect(ids).toEqual([...caseFile.findings.map((f) => f.id), 'not_in_case'])
-    expect(config.tools.map((t) => t.name)).toEqual(['get_finding', 'ask_follow_up', 'end_viva'])
+    expect(getFinding.parameters.properties.finding_id?.enum).toEqual([...caseFile.findings.map((f) => f.id), 'not_in_case'])
+    expect(config.tools.map((t) => t.name)).toEqual(['get_finding', 'get_history', 'ask_follow_up', 'end_viva'])
+    const askFollowUp = config.tools.find((t) => t.name === 'ask_follow_up')!
+    expect(askFollowUp.parameters.required).toEqual([])
   })
 
   it('waits for the trainee to finish a thought, and transcribes them', () => {

@@ -17,7 +17,7 @@ function apiKey() {
 }
 
 /** One JSON-only chat call at temperature 0, so the same transcript gives the same result. */
-async function askJson<T>(system: string, user: string, schemaName: string, schema: object): Promise<T> {
+export async function askJson<T>(system: string, user: string, schemaName: string, schema: object): Promise<T> {
   const res = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey()}`, 'Content-Type': 'application/json' },

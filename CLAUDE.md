@@ -6,9 +6,11 @@ Spoken ophthalmology viva: TanStack Start + Firebase Auth/Firestore + OpenAI Rea
 
 ## Invariants (each one is tested; keep the test green when you change the code)
 
-- **Findings reach the trainee only through `getFinding`** in `src/case/findings.ts`, the single place a
-  value, eye and unit become text. The voice tool handler and the cards both use its result. Examiner
-  instructions (`src/voice/session-config.ts`) carry no finding values; a test checks all of them.
+- **Hidden case content is server-only.** The browser never imports `src/case/*` (types excepted); it gets
+  one finding or history section at a time from `src/server/case.ts`, and the server chooses the follow-up.
+  The Realtime instructions (`src/voice/session-config.ts`) hold no case content, because OpenAI echoes them
+  to the browser. `pnpm check:bundle` (after `pnpm build`) and a unit test enforce both.
+- **`getFinding`** in `src/case/findings.ts` is the single place a value, eye and unit become text.
 - **`available` decides availability, never `value`** (rapd has a value and is unavailable).
 - **Units are appended only to bare measurements**, so text that already names its unit stays as written.
 - **The follow-up and the end are enforced in code** (`src/voice/follow-up.ts`): one `ask_follow_up`,

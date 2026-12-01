@@ -13,10 +13,11 @@ Each entry covers the choice, why it was made, and the alternative that was cons
 - **Why:** lower latency, and no audio passes through our server. The server only issues a 10-minute key.
 - **Alternative:** relaying audio through our server. That means more code, more cost and more delay.
 
-## 3. The voice model never gets finding values
+## 3. Hidden case content stays on the server
 
-- **Why:** a model that "knows" 58 and 18 can swap them. It sees only ids and labels; every value comes from `get_finding`. A test checks no value is in the instructions.
-- **Alternative:** the case in the prompt. Simpler, but a misread value would go unnoticed.
+- **Why:** this is an exam. The trainee must not see findings they have not asked for, the history, or the examiner's notes. Anything in the browser is public (DevTools), and OpenAI echoes the voice instructions to the browser too. So the case file is read only by server functions, which hand out one finding or history section per lookup to a signed-in trainee; the server also chooses the follow-up question. As a side effect the voice model can't swap 58 and 18, because it never holds the values.
+- **How it is enforced:** `pnpm check:bundle` searches the browser build for every hidden case string; a unit test checks the voice instructions.
+- **History:** the first version shipped the case file to the browser for faster lookups. That leaked the answers, and it was the main gap in the review.
 
 ## 4. Sign-in check with `jose`, not `firebase-admin`
 

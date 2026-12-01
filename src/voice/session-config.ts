@@ -1,4 +1,5 @@
 import type { CaseFile } from '#/case/case'
+import { HISTORY_SECTIONS } from '#/case/history-sections'
 
 export const REALTIME_MODEL = 'gpt-realtime-2.1'
 export const MAX_FOLLOW_UPS = 1
@@ -6,11 +7,12 @@ export const MAX_FOLLOW_UPS = 1
 const EYE_NAME = { right: 'right eye', left: 'left eye', both: 'both eyes' } as const
 
 /**
- * The examiner's session. Finding values are deliberately absent: the model only learns a value
- * by calling get_finding, so it cannot mix up 58 and 18 from memory.
+ * The examiner's session. It holds NO hidden case content: OpenAI echoes the session config to the
+ * browser, so finding values, patient history and examiner notes stay on our server. The model gets
+ * each piece through a tool (answered by a server function) only when the trainee asks for it, and
+ * the server chooses the follow-up question.
  */
 export function buildSessionConfig(caseFile: CaseFile) {
-  const { patient, examiner_notes: notes } = caseFile
   const findingList = caseFile.findings
     .map((f) => `- ${f.id}: ${f.label}${f.eye ? ` (${EYE_NAME[f.eye]})` : ''}`)
     .join('\n')
@@ -18,23 +20,16 @@ export function buildSessionConfig(caseFile: CaseFile) {
   const instructions = `You are a consultant ophthalmologist running a short spoken viva with a trainee. Speak UK English, calmly and briefly (one or two sentences per turn).
 
 CASE: ${caseFile.title}
-History (you may answer questions about it): ${JSON.stringify(patient)}
 
 HOW THE VIVA RUNS
 1. Start by reading this opening prompt word for word, then stop and wait: "${caseFile.opening_prompt}"
-2. When the trainee asks for any examination finding or test result, ALWAYS call get_finding. Never state a finding from memory or guess one.
+2. When the trainee asks for any examination finding or test result, ALWAYS call get_finding. When they ask about the history (symptoms, eye or medical history, medicines, allergies, family history), ALWAYS call get_history. You know nothing about the case beyond the opening prompt: never state or guess a detail.
    - If they do not say which eye and the finding exists for each eye, call get_finding once for each eye.
    - If nothing in the list matches, call get_finding with "not_in_case".
-3. After get_finding returns, say its "spoken" text exactly as written. Do not add, round or rephrase the value, eye or unit. If it is not available, say so with the reason given.
+3. After a lookup returns, say its "spoken" text exactly as written. Do not add, round or rephrase anything. If it is not available or not recorded, say so.
 4. Do not teach, hint or confirm whether the trainee is right during the viva.
-5. When the trainee has given a diagnosis and management, choose exactly ${MAX_FOLLOW_UPS} follow-up question aimed at the most important gap or weak point in what they just said. These ideas are hints only: ${notes.follow_up_ideas.join(' | ')}
-   Before asking it, call ask_follow_up with the exact question. Only ask it if the result says allowed is true.
-6. After they answer the follow-up, thank them in one sentence and call end_viva. Never ask a second follow-up. If ask_follow_up says allowed is false, thank them and call end_viva.
-
-EXAMINER NOTES (private, never read out)
-Expected diagnosis: ${notes.diagnosis}
-Key points a good answer covers:
-${notes.key_points.map((p) => `- ${p}`).join('\n')}`
+5. When the trainee has given a diagnosis and management, call ask_follow_up. If the result says allowed is true, ask its "question" word for word, then wait. Ask exactly ${MAX_FOLLOW_UPS} follow-up question in total.
+6. After they answer the follow-up, thank them in one sentence and call end_viva. If ask_follow_up says allowed is false, thank them and call end_viva.`
 
   const tools = [
     {
@@ -54,14 +49,20 @@ ${notes.key_points.map((p) => `- ${p}`).join('\n')}`
     },
     {
       type: 'function' as const,
-      name: 'ask_follow_up',
-      description:
-        'Call before asking your follow-up question, with the exact question. Ask it only if the result says allowed is true.',
+      name: 'get_history',
+      description: 'Look up one part of the patient history when the trainee asks about it.',
       parameters: {
         type: 'object' as const,
-        properties: { question: { type: 'string' as const } },
-        required: ['question'],
+        properties: { section: { type: 'string' as const, enum: [...HISTORY_SECTIONS] } },
+        required: ['section'],
       },
+    },
+    {
+      type: 'function' as const,
+      name: 'ask_follow_up',
+      description:
+        'Call once the trainee has given a diagnosis and management. Returns the one follow-up question to ask, if allowed.',
+      parameters: { type: 'object' as const, properties: {}, required: [] as string[] },
     },
     {
       type: 'function' as const,

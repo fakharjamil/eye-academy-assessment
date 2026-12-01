@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getFinding, type FindingResult } from '#/case/findings'
+import type { FindingResult } from '#/case/findings'
+import { chooseFollowUp, revealFinding, revealHistory } from '#/server/case'
 import { getFirebaseAuth } from '#/lib/firebase'
 import { mintVoiceToken } from '#/server/voice'
 import { decideEndViva, decideFollowUp } from './follow-up'
@@ -25,6 +26,8 @@ export function useVivaSession() {
   const [phase, setPhase] = useState<Phase>('idle')
   const [turns, setTurns] = useState<Turn[]>([])
   const [revealed, setRevealed] = useState<RevealedFinding[]>([])
+  const latestTurns = useRef<Turn[]>([])
+  latestTurns.current = turns
   const [latency, setLatency] = useState<LatencySample[]>([])
   const [error, setError] = useState<string | null>(null)
   /** Temporary warning, e.g. an unstable connection that may recover. */
@@ -122,55 +125,70 @@ export function useVivaSession() {
     setPhase('ended')
   }, [teardown])
 
+  /** Every lookup goes to our server with the trainee's ID token; the browser never holds the case. */
+  const idToken = useCallback(async () => {
+    const user = getFirebaseAuth().currentUser
+    if (!user) throw new Error('Not signed in')
+    return user.getIdToken()
+  }, [])
+
+  const sendToolOutput = useCallback(
+    (callId: string, output: object) => {
+      send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: callId, output: JSON.stringify(output) } })
+    },
+    [send],
+  )
+
   const handleToolCall = useCallback(
-    (event: ServerEvent) => {
+    async (event: ServerEvent) => {
       const { call_id, name } = event
-      if (name === 'get_finding') {
-        let findingId = 'not_in_case'
-        try {
-          findingId = JSON.parse(event.arguments).finding_id ?? 'not_in_case'
-        } catch {
-          // keep not_in_case
-        }
-        const result = getFinding(findingId)
-        // The card shows the formatter's result, never the model's words.
-        setRevealed((prev) => [...prev, { ...result, at: Date.now() }])
-        if (timer.current) timer.current.finding = true
-        send({
-          type: 'conversation.item.create',
-          item: {
-            type: 'function_call_output',
-            call_id,
-            output: JSON.stringify({ spoken: result.spoken, available: result.available }),
-          },
-        })
-        requestResponse()
-      } else if (name === 'ask_follow_up') {
-        const decision = decideFollowUp(followUpCount.current)
-        if (decision.allowed) {
-          followUpCount.current += 1
-          let question = ''
-          try {
-            question = String(JSON.parse(event.arguments).question ?? '')
-          } catch {
-            // record an empty question rather than fail the turn
+      let args: Record<string, unknown> = {}
+      try {
+        args = JSON.parse(event.arguments || '{}')
+      } catch {
+        // treat as no arguments
+      }
+      try {
+        if (name === 'get_finding') {
+          if (timer.current) timer.current.finding = true
+          const result = await revealFinding({ data: { idToken: await idToken(), findingId: String(args.finding_id ?? 'not_in_case') } })
+          // The card shows the server's formatted result, never the model's words.
+          setRevealed((prev) => [...prev, { ...result, at: Date.now() }])
+          sendToolOutput(call_id, { spoken: result.spoken, available: result.available })
+          requestResponse()
+        } else if (name === 'get_history') {
+          const result = await revealHistory({ data: { idToken: await idToken(), section: String(args.section ?? '') } })
+          sendToolOutput(call_id, { spoken: result.spoken })
+          requestResponse()
+        } else if (name === 'ask_follow_up') {
+          const decision = decideFollowUp(followUpCount.current)
+          if (decision.allowed) {
+            followUpCount.current += 1
+            const turnsSoFar = latestTurns.current.filter((t) => t.final && t.text).map(({ role, text }) => ({ role, text }))
+            const { question } = await chooseFollowUp({ data: { idToken: await idToken(), turns: turnsSoFar } })
+            setFollowUps((prev) => [...prev, question])
+            sendToolOutput(call_id, { allowed: true, question })
+          } else {
+            send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id, output: decision.output } })
           }
-          setFollowUps((prev) => [...prev, question])
+          requestResponse()
+        } else if (name === 'end_viva') {
+          const decision = decideEndViva(followUpCount.current)
+          send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id, output: decision.output } })
+          if (!decision.allowed) {
+            requestResponse() // the examiner continues and asks the follow-up first
+            return
+          }
+          endRequested.current = true
+          if (!examinerSpeaking.current) finish()
         }
-        send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id, output: decision.output } })
+      } catch (err) {
+        console.error(`${name} lookup failed`, err)
+        sendToolOutput(call_id, { spoken: 'Sorry, I could not look that up. Please ask again.' })
         requestResponse()
-      } else if (name === 'end_viva') {
-        const decision = decideEndViva(followUpCount.current)
-        send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id, output: decision.output } })
-        if (!decision.allowed) {
-          requestResponse() // the examiner continues and asks the follow-up first
-          return
-        }
-        endRequested.current = true
-        if (!examinerSpeaking.current) finish()
       }
     },
-    [finish, requestResponse, send],
+    [finish, idToken, requestResponse, send, sendToolOutput],
   )
 
   const handleEvent = useCallback(
@@ -241,7 +259,7 @@ export function useVivaSession() {
           break
         case 'response.function_call_arguments.done':
           responseHadOutput.current = true
-          handleToolCall(event)
+          void handleToolCall(event)
           break
         case 'error':
           console.error('Realtime error', event.error)

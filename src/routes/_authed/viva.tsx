@@ -8,16 +8,18 @@ import { Alert, AlertDescription } from '#/components/ui/alert'
 import { Button } from '#/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '#/components/ui/card'
 import { FindingCard, MicMeter, Transcript, TurnIndicator, TypedInput } from '#/components/viva/viva-parts'
-import { loadCase } from '#/case/case'
+import { getCaseIntro } from '#/server/case'
 import { useVivaSession } from '#/voice/use-viva-session'
 import { useFollowLatest } from '#/components/viva/use-follow-latest'
 
 export const Route = createFileRoute('/_authed/viva')({
+  // Only the case id and title reach the browser; everything else stays on the server.
+  loader: async ({ context }) => getCaseIntro({ data: { idToken: await context.user.getIdToken() } }),
   component: VivaPage,
 })
 
 function VivaPage() {
-  const caseFile = loadCase()
+  const intro = Route.useLoaderData()
   const {
     phase,
     turns,
@@ -35,7 +37,7 @@ function VivaPage() {
   } = useVivaSession()
   const [copied, setCopied] = useState<string | null>(null)
   const { user } = useAuth()
-  const { attemptId, saveError } = useAttemptRecorder(user?.uid, caseFile.case_id, {
+  const { attemptId, saveError } = useAttemptRecorder(user?.uid, intro.caseId, {
     phase,
     turns,
     revealed,
@@ -54,8 +56,8 @@ function VivaPage() {
       <div className="sticky top-0 z-10 pt-2">
       <Card>
         <CardHeader>
-          <CardTitle>Case {caseFile.case_id}</CardTitle>
-          <CardDescription>{caseFile.title}</CardDescription>
+          <CardTitle>Case {intro.caseId}</CardTitle>
+          <CardDescription>{intro.title}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <TurnIndicator phase={phase} />
