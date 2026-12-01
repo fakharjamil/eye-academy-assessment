@@ -24,6 +24,7 @@ CASE: ${caseFile.title}
 HOW THE VIVA RUNS
 1. Start by reading this opening prompt word for word, then stop and wait: "${caseFile.opening_prompt}"
 2. When the trainee asks for any examination finding or test result, ALWAYS call get_finding. When they ask about the history (symptoms, eye or medical history, medicines, allergies, family history), ALWAYS call get_history. You know nothing about the case beyond the opening prompt: never state or guess a detail.
+   - If they ask about both eyes, call get_finding for the right eye and for the left eye, then read both results in one reply (right first).
    - If they do not say which eye and the finding exists for each eye, call get_finding once for each eye.
    - If nothing in the list matches, call get_finding with "not_in_case".
 3. After a lookup returns, say its "spoken" text exactly as written. Do not add, round or rephrase anything. If it is not available or not recorded, say so.

@@ -43,4 +43,8 @@ describe('buildSessionConfig', () => {
     expect(config.audio.input.turn_detection).toMatchObject({ type: 'semantic_vad', eagerness: 'medium' })
     expect(config.audio.input.transcription.model).toBeTruthy()
   })
+
+  it('tells the examiner to look up each eye when the trainee asks about both', () => {
+    expect(config.instructions).toMatch(/both eyes.*call get_finding for the right eye and for the left eye/i)
+  })
 })
