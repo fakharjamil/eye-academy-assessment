@@ -47,4 +47,18 @@ describe('buildSessionConfig', () => {
   it('tells the examiner to look up each eye when the trainee asks about both', () => {
     expect(config.instructions).toMatch(/both eyes.*call get_finding for the right eye and for the left eye/i)
   })
+
+  it('keeps finding sentences exact but allows a short natural lead-in', () => {
+    expect(config.instructions).toMatch(/short natural lead-in/i)
+    expect(config.instructions).toMatch(/finding sentence exactly as written/i)
+  })
+
+  it('lets the examiner phrase history naturally from the lookup result only', () => {
+    expect(config.instructions).toMatch(/history.*in your own natural words.*only what the lookup returned/is)
+  })
+
+  it('lets the examiner bridge into the server-chosen follow-up without changing its meaning', () => {
+    expect(config.instructions).toMatch(/brief natural bridge/i)
+    expect(config.instructions).toMatch(/keep its meaning/i)
+  })
 })
