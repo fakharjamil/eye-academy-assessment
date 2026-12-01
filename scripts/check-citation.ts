@@ -48,9 +48,9 @@ const cases: { name: string; expected: string; turns: TranscriptTurn[] }[] = [
 
 const only = process.argv[2]
 for (const c of cases.filter((_, i) => !only || String(i + 1) === only)) {
-  const result = await buildRevisionPoint(c.turns)
+  const { result, gap, query } = await buildRevisionPoint(c.turns)
   console.log(`\n=== ${c.name}\nExpected: ${c.expected}`)
-  console.log(`Gap: ${result.gap}\nQuery: ${result.query}\nRetrieved pages: ${result.retrievedPages.join(', ')}`)
+  console.log(`Gap: ${gap}\nQuery: ${query}\nRetrieved pages: ${result.retrievedPages.join(', ')}`)
   if (result.supported) console.log(`Observed: supported, page ${result.page}\nPoint: ${result.point}\nExcerpt: "${result.excerpt}"`)
   else console.log(`Observed: ${result.message}`)
 }

@@ -3,30 +3,25 @@ import { z } from 'zod'
 import { loadCase } from '#/case/case'
 import { buildSessionConfig } from '#/voice/session-config'
 import { verifyIdToken } from './firebase-token'
+import { enforceLimit } from './limits'
+import { openaiPost } from './openai'
+
+/** The browser must open its connection within this time; the session itself can run longer. */
+const KEY_TTL_SECONDS = 60
 
 /**
  * Returns a short-lived OpenAI key for one voice session. The real API key never leaves the server,
- * and only signed-in users get a key.
+ * only signed-in users get a key, and each user can start a limited number of sessions per hour.
  */
 export const mintVoiceToken = createServerFn({ method: 'POST' })
   .validator(z.object({ idToken: z.string().min(1) }))
   .handler(async ({ data }) => {
-    await verifyIdToken(data.idToken)
-
-    const apiKey = process.env.OPENAI_API_KEY
-    if (!apiKey) throw new Error('OPENAI_API_KEY is not set on the server')
-
+    const user = await verifyIdToken(data.idToken)
+    await enforceLimit('voice', user.uid)
     const session = buildSessionConfig(loadCase())
-    const response = await fetch('https://api.openai.com/v1/realtime/client_secrets', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ expires_after: { anchor: 'created_at', seconds: 600 }, session }),
-    })
-    if (!response.ok) {
-      const detail = await response.text()
-      console.error('client_secrets failed', response.status, detail)
-      throw new Error(`Voice service refused the session (${response.status})`)
-    }
-    const body = (await response.json()) as { value: string; expires_at: number }
+    const body = (await openaiPost('realtime/client_secrets', {
+      expires_after: { anchor: 'created_at', seconds: KEY_TTL_SECONDS },
+      session,
+    })) as { value: string; expires_at: number }
     return { key: body.value, expiresAt: body.expires_at, model: session.model }
   })

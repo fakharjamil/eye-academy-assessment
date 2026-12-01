@@ -38,6 +38,10 @@ export function parseCase(input: unknown): CaseFile {
   return result.data
 }
 
+let cached: CaseFile | null = null
+
+/** Validated once per server instance; an invalid case file still fails on first use. */
 export function loadCase(): CaseFile {
-  return parseCase(rawCase)
+  cached ??= parseCase(rawCase)
+  return cached
 }

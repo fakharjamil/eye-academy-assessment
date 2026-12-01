@@ -1,16 +1,18 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { verifyIdToken } from './firebase-token'
+import { enforceLimit } from './limits'
 import { buildRevisionPoint } from './revision-core'
+import { transcriptSchema } from './transcript'
 
 export type { RevisionPoint } from './revision-core'
 
-const turnSchema = z.object({ role: z.enum(['examiner', 'trainee']), text: z.string() })
-
 /** Builds one revision point from what the trainee said, cited to a page of the reference note. */
 export const makeRevisionPoint = createServerFn({ method: 'POST' })
-  .validator(z.object({ idToken: z.string().min(1), turns: z.array(turnSchema).max(200) }))
+  .validator(z.object({ idToken: z.string().min(1), turns: transcriptSchema }))
   .handler(async ({ data }) => {
-    await verifyIdToken(data.idToken)
-    return buildRevisionPoint(data.turns)
+    const user = await verifyIdToken(data.idToken)
+    await enforceLimit('revision', user.uid)
+    // Only the public result: the gap and search query would reveal the examiner's key points.
+    return (await buildRevisionPoint(data.turns)).result
   })

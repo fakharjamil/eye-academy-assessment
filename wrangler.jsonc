@@ -3,5 +3,9 @@
   "name": "eye-academy-viva",
   "compatibility_date": "2025-09-02",
   "compatibility_flags": ["nodejs_compat"],
-  "main": "@tanstack/react-start/server-entry"
+  "main": "@tanstack/react-start/server-entry",
+  // Per-user counters for paid calls (voice sessions, follow-up, revision point).
+  "kv_namespaces": [{ "binding": "RATE_LIMITS", "id": "de35f66fe6f54fc7aa66866929b28252" }],
+  // Worker logs: reveal audit lines, rate-limit refusals and OpenAI failures.
+  "observability": { "enabled": true }
 }

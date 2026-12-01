@@ -11,6 +11,10 @@ Spoken ophthalmology viva: TanStack Start + Firebase Auth/Firestore + OpenAI Rea
   The Realtime instructions (`src/voice/session-config.ts`) hold no case content, because OpenAI echoes them
   to the browser. `pnpm check:bundle` (after `pnpm build`) and a unit test enforce both.
 - **`getFinding`** in `src/case/findings.ts` is the single place a value, eye and unit become text.
+- **Transcripts from the browser are untrusted:** validate with `transcriptSchema` and pass them to a model only via
+  `formatTranscript` + `UNTRUSTED_NOTE` (`src/server/transcript.ts`). Never let a model that sees both the transcript
+  and the examiner notes write free text that reaches the browser (see `follow-up-core.ts`).
+- **Every paid or revealing server function calls `enforceLimit`** (`src/server/limits.ts`, Cloudflare KV).
 - **`available` decides availability, never `value`** (rapd has a value and is unavailable).
 - **Units are appended only to bare measurements**, so text that already names its unit stays as written.
 - **The follow-up and the end are enforced in code** (`src/voice/follow-up.ts`): one `ask_follow_up`,

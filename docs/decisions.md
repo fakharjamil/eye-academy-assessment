@@ -53,3 +53,10 @@ Each entry covers the choice, why it was made, and the alternative that was cons
 ## 10. Response times are saved and logged, not shown
 
 - **Why:** the brief asks to measure a voice turn, not to show timings to trainees. Samples are saved with each attempt and logged for developers. Method and numbers: [`checks.md`](checks.md#latency).
+
+## 11. Treat every user as a possible cheater or abuser
+
+- **Why:** an exam app has two kinds of attacker: a trainee who wants the answers, and an outsider who wants free use of the paid AI. The first version only protected the API key.
+- **What that means here:** hidden content server-only (#3); the follow-up chosen by number so prompt injection can't leak the notes; the revision point returns no internals; per-user hourly limits on paid calls; a 60-second voice key; size-capped, untrusted transcripts; strict Firestore shapes; sign-up off; an OpenAI budget.
+- **Not done yet:** a server-side connection to the voice call, so the server, not the browser, records the transcript and reveals. Until then a trainee can still edit their own saved record.
+

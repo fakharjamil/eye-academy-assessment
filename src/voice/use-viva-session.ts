@@ -61,10 +61,14 @@ export function useVivaSession() {
     return eventLog.current.length
   }, [])
 
-  const send = useCallback((event: { type: string; [key: string]: any }) => {
+  const send = useCallback((event: { type: string; [key: string]: any }): boolean => {
     logEvent('out', event)
-    if (channel.current?.readyState === 'open') channel.current.send(JSON.stringify(event))
-    else logEvent('out', { type: 'DROPPED (channel not open)' })
+    if (channel.current?.readyState === 'open') {
+      channel.current.send(JSON.stringify(event))
+      return true
+    }
+    logEvent('out', { type: 'DROPPED (channel not open)' })
+    return false
   }, [logEvent])
 
   // OpenAI allows one response at a time. A tool result arrives while its response is still open,
@@ -73,22 +77,26 @@ export function useVivaSession() {
   const responseQueued = useRef(false)
   const responseHadOutput = useRef(false)
   const queueWatchdog = useRef<number | null>(null)
+  const lastResponseEventAt = useRef(0)
   const sendResponseCreate = useCallback(() => {
     if (queueWatchdog.current !== null) window.clearTimeout(queueWatchdog.current)
     queueWatchdog.current = null
     responseQueued.current = false
-    responseActive.current = true
-    send({ type: 'response.create' })
+    responseActive.current = send({ type: 'response.create' })
   }, [send])
   const queueResponse = useCallback(() => {
     responseQueued.current = true
     // Safety net: if the "done" event never arrives, never leave the examiner silent for good.
-    if (queueWatchdog.current === null) {
+    // While a reply is still streaming events, keep waiting instead of interrupting it.
+    const arm = () => {
       queueWatchdog.current = window.setTimeout(() => {
         queueWatchdog.current = null
-        if (responseQueued.current) sendResponseCreate()
+        if (!responseQueued.current) return
+        if (responseActive.current && performance.now() - lastResponseEventAt.current < 4000) arm()
+        else sendResponseCreate()
       }, 5000)
     }
+    if (queueWatchdog.current === null) arm()
   }, [sendResponseCreate])
   const requestResponse = useCallback(() => {
     if (responseActive.current) queueResponse()
@@ -120,7 +128,10 @@ export function useVivaSession() {
     mic.current = null
   }, [])
 
+  // Bumped on every start and end, so a start still awaiting the network can tell it was cancelled.
+  const sessionGen = useRef(0)
   const finish = useCallback(() => {
+    sessionGen.current += 1
     teardown()
     setPhase('ended')
   }, [teardown])
@@ -139,6 +150,22 @@ export function useVivaSession() {
     [send],
   )
 
+  // One response can contain several tool calls (e.g. a finding for each eye). Ask for the reply only
+  // once all of their results have been sent.
+  const pendingToolCalls = useRef(0)
+  const replyAfterTools = useRef(false)
+  const toolCallDone = useCallback(
+    (wantsReply: boolean) => {
+      pendingToolCalls.current = Math.max(0, pendingToolCalls.current - 1)
+      if (wantsReply) replyAfterTools.current = true
+      if (pendingToolCalls.current === 0 && replyAfterTools.current) {
+        replyAfterTools.current = false
+        requestResponse()
+      }
+    },
+    [requestResponse],
+  )
+
   const handleToolCall = useCallback(
     async (event: ServerEvent) => {
       const { call_id, name } = event
@@ -155,11 +182,11 @@ export function useVivaSession() {
           // The card shows the server's formatted result, never the model's words.
           setRevealed((prev) => [...prev, { ...result, at: Date.now() }])
           sendToolOutput(call_id, { spoken: result.spoken, available: result.available })
-          requestResponse()
+          toolCallDone(true)
         } else if (name === 'get_history') {
           const result = await revealHistory({ data: { idToken: await idToken(), section: String(args.section ?? '') } })
           sendToolOutput(call_id, { spoken: result.spoken })
-          requestResponse()
+          toolCallDone(true)
         } else if (name === 'ask_follow_up') {
           const decision = decideFollowUp(followUpCount.current)
           if (decision.allowed) {
@@ -171,29 +198,35 @@ export function useVivaSession() {
           } else {
             send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id, output: decision.output } })
           }
-          requestResponse()
+          toolCallDone(true)
         } else if (name === 'end_viva') {
           const decision = decideEndViva(followUpCount.current)
           send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id, output: decision.output } })
           if (!decision.allowed) {
-            requestResponse() // the examiner continues and asks the follow-up first
+            toolCallDone(true) // the examiner continues and asks the follow-up first
             return
           }
+          toolCallDone(false)
           endRequested.current = true
           if (!examinerSpeaking.current) finish()
+        } else {
+          toolCallDone(false)
         }
       } catch (err) {
         console.error(`${name} lookup failed`, err)
         sendToolOutput(call_id, { spoken: 'Sorry, I could not look that up. Please ask again.' })
-        requestResponse()
+        toolCallDone(true)
       }
     },
-    [finish, idToken, requestResponse, send, sendToolOutput],
+    [finish, idToken, send, sendToolOutput, toolCallDone],
   )
 
   const handleEvent = useCallback(
     (event: ServerEvent) => {
       logEvent('in', event)
+      if (event.type.startsWith('response.') || event.type.startsWith('output_audio_buffer.')) {
+        lastResponseEventAt.current = performance.now()
+      }
       switch (event.type) {
         case 'response.created':
           responseActive.current = true
@@ -259,6 +292,7 @@ export function useVivaSession() {
           break
         case 'response.function_call_arguments.done':
           responseHadOutput.current = true
+          pendingToolCalls.current += 1
           void handleToolCall(event)
           break
         case 'error':
@@ -267,12 +301,14 @@ export function useVivaSession() {
             // Another response is running: send ours when it is done (or after the safety-net delay).
             queueResponse()
           } else {
-            setError(event.error?.message ?? 'Voice service error')
+            // Most Realtime errors are about one event; the session goes on. Show them briefly.
+            setNotice(`Voice service: ${event.error?.message ?? 'error'}`)
+            window.setTimeout(() => setNotice(null), 6000)
           }
           break
       }
     },
-    [finish, handleToolCall, logEvent, requestResponse, upsertTurn],
+    [finish, handleToolCall, logEvent, queueResponse, sendResponseCreate, upsertTurn],
   )
 
   const start = useCallback(async () => {
@@ -286,6 +322,10 @@ export function useVivaSession() {
     endRequested.current = false
     responseActive.current = false
     responseQueued.current = false
+    pendingToolCalls.current = 0
+    replyAfterTools.current = false
+    const gen = ++sessionGen.current
+    const cancelled = () => gen !== sessionGen.current
     eventLog.current = []
     sessionStart.current = performance.now()
     setPhase('connecting')
@@ -293,6 +333,7 @@ export function useVivaSession() {
       const user = getFirebaseAuth().currentUser
       if (!user) throw new Error('Please sign in again.')
       const { key, model } = await mintVoiceToken({ data: { idToken: await user.getIdToken() } })
+      if (cancelled()) return
 
       const connection = new RTCPeerConnection()
       pc.current = connection
@@ -318,6 +359,11 @@ export function useVivaSession() {
       }
 
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (cancelled()) {
+        stream.getTracks().forEach((t) => t.stop())
+        connection.close()
+        return
+      }
       mic.current = stream
       const micTrack = stream.getAudioTracks()[0]
       setMicName(micTrack?.label || 'Unknown microphone')
@@ -327,7 +373,13 @@ export function useVivaSession() {
 
       const dc = connection.createDataChannel('oai-events')
       channel.current = dc
-      dc.onmessage = (e) => handleEvent(JSON.parse(e.data))
+      dc.onmessage = (e) => {
+        try {
+          handleEvent(JSON.parse(e.data))
+        } catch (err) {
+          console.error('Bad Realtime event', err)
+        }
+      }
       dc.onopen = () => {
         // The examiner opens with the case prompt (see instructions).
         requestResponse()
@@ -340,10 +392,14 @@ export function useVivaSession() {
         method: 'POST',
         body: offer.sdp,
         headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/sdp' },
+        signal: AbortSignal.timeout(15_000),
       })
+      if (cancelled()) return teardown()
       if (!answer.ok) throw new Error(`Could not connect to the voice service (${answer.status}, ${model})`)
       await connection.setRemoteDescription({ type: 'answer', sdp: await answer.text() })
+      if (cancelled()) return teardown()
     } catch (err) {
+      if (cancelled()) return
       teardown()
       setError(err instanceof Error ? err.message : 'Could not start the viva')
       setPhase('error')
